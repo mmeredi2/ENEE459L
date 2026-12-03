@@ -310,15 +310,85 @@ def residual_against_floor(residual_ms_: float, residual_rms_ms: float,
 
 
 def window_covers_residual(window_s: float, residual_ms_: float) -> dict[str, Any]:
-    pass
+    if not _finite(window_s) or window_s <= 0.0:
+        raise SkewError(
+            f"window_s is {window_s}. A window of zero or negative width "
+            "cannot cover anything."
+        )
+    window_ms = window_s * MS_PER_S
+    if not _finite(residual_ms_) or residual_ms_ < 0.0:
+        raise SkewError(
+            f"residual_ms_ is {residual_ms_}. A residual of negative width "
+            "cannot be covered."
+        )
+
+    safety = window_ms / residual_ms_
+
+    return {
+        "window_ms": window_ms,
+        "residual_ms": residual_ms_,
+        "margin": safety,
+        "covers": window_ms > residual_ms_,
+        "comfortable": safety >= 2.0
+    }
 
 
 def coverage(half_width_ms: float, hop_ms: float, frame_ms: float) -> float:
-   pass
+    if not _finite(half_width_ms) or half_width_ms < 0:
+         raise SkewError(
+              f"half_width_ms is {half_width_ms}. A window of negative width "
+              "cannot cover anything."
+         )
+    if not _finite(hop_ms) or hop_ms <= 0 or not _finite(frame_ms) or frame_ms <= 0:
+         raise SkewError(
+              f"hop_ms is {hop_ms} and frame_ms is {frame_ms}. A hop or frame "
+              "of zero or negative width cannot cover anything."
+         )
+
+    if hop_ms > frame_ms:
+       a = frame_ms
+       b = hop_ms
+    else:
+        a = hop_ms
+        b = frame_ms
+
+    knee_lo = (b - a) / 2.0
+    knee_hi = (b + a) / 2.0
+
+    if half_width_ms <= knee_lo:
+        return (2.0 * half_width_ms) / b
+    elif half_width_ms >= knee_hi:
+        return 1.0
+
+    u = knee_hi - half_width_ms
+    return ((b - a) / b) + ((a**2 - u**2) / (a * b))
 
 
 def coverage_knee(hop_ms: float, frame_ms: float) -> dict[str, float]:
-    pass
+    if not _finite(hop_ms) or hop_ms <= 0 or not _finite(frame_ms) or frame_ms <= 0:
+        raise SkewError(
+            f"hop_ms is {hop_ms} and frame_ms is {frame_ms}. A hop or frame "
+            "of zero or negative width cannot cover anything."
+        )
+
+    if hop_ms > frame_ms:
+       a = frame_ms
+       b = hop_ms
+    else:
+        a = hop_ms
+        b = frame_ms
+
+    plateau_ends_ms = (b - a) / 2.0
+
+    full_ms = (b + a) / 2.0
+
+    coverage_at_plateau = (2.0 * plateau_ends_ms) / b
+
+    return {
+        "plateau_ends_ms": plateau_ends_ms,
+        "full_ms": full_ms,
+        "coverage_at_plateau": coverage_at_plateau
+    }
 
 
 def uncompensated_half_window_ms(skew_ms: float, residual_ms_: float) -> float:

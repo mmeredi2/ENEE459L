@@ -150,17 +150,111 @@ def rms_skew_ms(hop_ms: float, frame_ms_: float) -> float:
 
 
 def quantisation_floor(hop_ms: float, frame_ms_: float) -> dict[str, Any]:
-    pass
+    if not _finite(hop_ms) or hop_ms <= 0.0 or not _finite(frame_ms_) or frame_ms_ <= 0.0:
+        raise ClockError(
+            f"hop_ms is {hop_ms} and frame_ms is {frame_ms_}. Both have to be "
+            "positive numbers, because a zero grid spacing is a pipeline that "
+            "can place an event anywhere, which is a claim no sampled system "
+            "can make."
+        )
+    a = hop_ms
+    b = frame_ms_
+
+    wc = worst_case_skew_ms(a, b)
+    rms = rms_skew_ms(a, b)
+
+    va = a**2
+    vb = b**2
+
+    if a >= b:
+        dominant = "hop"
+    else:
+        dominant = "frame"
+
+    share = max(va, vb) / (va + vb)
+
+    return {
+        "worst_case_ms": wc,
+        "rms_ms": rms,
+        "ratio": wc / rms,
+        "dominant": dominant,
+        "dominant_share": share,
+    }
 
 
 def stamp_triple(capture_s: float, available_s: float,
                  decided_s: float) -> dict[str, float]:
-    pass
+    if not _finite(capture_s) or capture_s < 0 or not _finite(available_s) or available_s < 0 or not _finite(decided_s) or decided_s < 0:
+        raise ClockError(
+            f"capture_s is {capture_s}, available_s is {available_s} and "
+            f"decided_s is {decided_s}. All three have to be non-negative "
+            "numbers, because a negative rung means the later stamp is earlier "
+            "than the earlier one, which is two clocks rather than a fast stage."
+        )
+
+    c = capture_s
+    a = available_s
+    d = decided_s
+
+    if a < c or d < a:
+        raise ClockError(
+            f"capture_s is {capture_s}, available_s is {available_s} and "
+            f"decided_s is {decided_s}. The three stamps have to be in order, "
+            "because the frame cannot become available before it was captured "
+            "and the decision cannot be made before the frame was available."
+        )
+
+    driver = (a - c) * 1000.0
+    code = (d - a) * 1000.0
+    total = (d - c) * 1000.0
+
+    return {
+        "capture_s": capture_s,
+        "available_s": available_s,
+        "decided_s": decided_s,
+        "to_available_ms": driver,
+        "to_decided_ms": code,
+        "total_ms": total
+    }
 
 
 def clock_agreement_ms(readings_a: Sequence[float],
                        readings_b: Sequence[float]) -> float:
-    pass
+    if readings_a is None or readings_b is None:
+        raise ClockError(
+            f"readings_a is {readings_a} and readings_b is {readings_b}. "
+            "Neither can be None, because a clock that was never read cannot "
+            "be compared to another."
+        )
+    a = list(readings_a)
+    b = list(readings_b)
+
+    if len(a) == 0 or len(b) == 0:
+        raise ClockError(
+            f"readings_a has {len(a)} readings and readings_b has "
+            f"{len(b)}. Neither can be empty, because a clock that was never "
+            "read cannot be compared to another."
+        )
+
+    if len(a) != len(b):
+        raise ClockError(
+            f"readings_a has {len(a)} readings and readings_b has "
+            f"{len(b)}. They have to be the same length, because each reading "
+            "from one clock is compared to the reading from the other clock "
+            "that was taken at the same time."
+        )
+
+    worst = 0.0
+    for i, (x, y) in enumerate(zip(a, b)):
+        if not _finite(x) or not _finite(y):
+            raise ClockError(
+                f"reading {i} is {x} from readings_a and {y} from readings_b. "
+                "Neither can be NaN or infinite, because a clock that was never "
+                "read cannot be compared to another."
+            )
+        worst = max(worst, abs(float(x) - float(y)))
+
+    return worst * 1000.0
 
 
 def queue_ms(capture_s: float, available_s: float) -> float:
