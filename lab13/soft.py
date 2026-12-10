@@ -186,22 +186,68 @@ def same_picture(gap_a: float, t_a: float, gap_b: float,
 
 
 def top_k_mass(probs: Sequence[float], k: int) -> float:
-    pass
+    p = [float(x) for x in probs]
+    p = sorted(p, reverse=True)
+    if k <= 0 or k > len(p):
+        raise SchemaError(
+            f"top_k_mass called with k={k} and {len(p)} probabilities."
+        )
+
+    return float(sum(p[:k]))
+
 
 
 def truncate_top_k(probs: Sequence[float], k: int) -> dict[str, Any]:
-    pass
+    p = [float(x) for x in probs]
+    if k <= 0 or k > len(p):
+        raise SchemaError(
+            f"truncate_top_k called with k={k} and {len(p)} probabilities."
+        )
+
+    order = list(sorted(range(len(p)), key=lambda i: (-p[i], i)))
+    kept = order[:k]
+
+    mass = float(sum(p[i] for i in kept))
+    if mass <= 0.0:
+        raise SchemaError(
+            f"truncate_top_k called with k={k} and {len(p)} probabilities, "
+            "but the top-k mass is zero. This is a bug in the checkpoint that "
+            "produced the logits."
+        )
+
+    out = [0.0] * len(p)
+    for i in kept:
+        out[i] = p[i] / mass
+
+    return {
+        "probs": out,
+        "kept": kept,
+        "mass_kept": mass,
+        "renormalised": True
+    }
 
 
 def temperature_row(logits: Sequence[float], T: float, label_index: int,
                     k: int) -> dict[str, Any]:
-    pass
+    p = softmax_at(logits, T=T)
+
+    return {
+        "temperature": float(T),
+        "probs": p,
+        "wrong_mass": wrong_class_mass(p, label_index),
+        "top_k_mass": top_k_mass(p, k=k),
+        "entropy": entropy(p)
+    }
 
 
 def temperature_table(logits: Sequence[float],
                       temperatures: Iterable[float], label_index: int,
                       k: int) -> list[dict[str, Any]]:
-    pass
+    ts = [float(t) for t in temperatures]
+    if not ts:
+        raise SchemaError("temperature_table called with no temperatures.")
+
+    return [temperature_row(logits, T=t, label_index=label_index, k=k) for t in ts]
 
 
 def main(output_path: str | Path = "soft_outputs.json") -> dict[str, Any]:
